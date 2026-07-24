@@ -1,0 +1,720 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PROJECT — Database Schema Blueprint</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders:wght@500;700;800&family=Big+Shoulders+Display:wght@500;700;800&family=IBM+Plex+Mono:ital,wght@0,400;0,500;0,600;1,400&family=Architects+Daughter&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --paper:#0a1f3c;
+    --paper-deep:#071730;
+    --grid-minor:rgba(120,170,225,.055);
+    --grid-major:rgba(120,170,225,.13);
+    --ink:#cfe4fa;
+    --ink-dim:#7fa3c9;
+    --ink-faint:#54759b;
+    --line:rgba(126,180,235,.42);
+    --line-bright:#9fd4ff;
+    --card-bg:linear-gradient(180deg,#0f2d55 0%,#0c2545 100%);
+    --card-border:rgba(141,187,238,.40);
+    --gold:#f5c542;
+    --mint:#67e8c9;
+    --blue:#8ecbff;
+    --soft:#ff9e64;
+    --hand:#a9cdf2;
+    --disp:'Big Shoulders','Big Shoulders Display',sans-serif;
+    --mono:'IBM Plex Mono',ui-monospace,monospace;
+    --hand-f:'Architects Daughter',cursive;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;overflow:hidden;background:var(--paper-deep);color:var(--ink);font-family:var(--mono)}
+
+  /* ---------- viewport & world ---------- */
+  #viewport{position:fixed;inset:0;overflow:hidden;cursor:grab;user-select:none;-webkit-user-select:none}
+  #viewport.panning{cursor:grabbing}
+  #world{
+    position:absolute;top:0;left:0;width:1600px;height:900px;
+    transform-origin:0 0;
+    background-color:var(--paper);
+    background-image:
+      linear-gradient(var(--grid-major) 1px,transparent 1px),
+      linear-gradient(90deg,var(--grid-major) 1px,transparent 1px),
+      linear-gradient(var(--grid-minor) 1px,transparent 1px),
+      linear-gradient(90deg,var(--grid-minor) 1px,transparent 1px);
+    background-size:120px 120px,120px 120px,24px 24px,24px 24px;
+    box-shadow:0 0 0 1px rgba(141,187,238,.25), 0 0 120px rgba(0,0,0,.5);
+  }
+  #world.anim{transition:transform .45s cubic-bezier(.22,1,.36,1)}
+  /* vignette + scanline atmosphere */
+  #viewport::after{
+    content:'';position:absolute;inset:0;pointer-events:none;
+    background:
+      radial-gradient(120% 90% at 50% 40%,transparent 55%,rgba(3,10,22,.55) 100%),
+      repeating-linear-gradient(0deg,rgba(255,255,255,.012) 0 1px,transparent 1px 3px);
+  }
+
+  /* ---------- edges ---------- */
+  #edges{position:absolute;top:0;left:0;pointer-events:none;opacity:0;animation:fadein .8s .55s forwards}
+  @keyframes fadein{to{opacity:1}}
+  .edge{fill:none;stroke:var(--line);stroke-width:1.6;transition:stroke .15s,opacity .2s,stroke-width .15s}
+  .edge.soft{stroke:var(--soft);stroke-dasharray:7 6;opacity:.55}
+  #world.focus .edge:not(.lit){opacity:.07}
+  .edge.lit{stroke:var(--line-bright);stroke-width:2.4;filter:drop-shadow(0 0 5px rgba(142,203,255,.7))}
+  .edge.soft.lit{stroke:var(--soft);filter:drop-shadow(0 0 5px rgba(255,158,100,.7))}
+
+  /* ---------- table cards ---------- */
+  .card{
+    position:absolute;width:320px;background:var(--card-bg);
+    border:1px solid var(--card-border);border-radius:3px;
+    box-shadow:0 20px 44px rgba(2,9,22,.6),inset 0 1px 0 rgba(255,255,255,.05);
+    transition:opacity .2s,box-shadow .2s,border-color .2s;
+    opacity:0;animation:cardin .5s cubic-bezier(.22,1,.36,1) forwards;
+  }
+  @keyframes cardin{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+  #world.focus .card:not(.lit){opacity:.22}
+  .card.lit{border-color:rgba(159,212,255,.85);box-shadow:0 20px 50px rgba(2,9,22,.7),0 0 0 1px rgba(159,212,255,.35),0 0 30px rgba(86,156,224,.25)}
+  .card.dragging{transition:none;cursor:grabbing;z-index:50}
+  .card header{
+    display:flex;align-items:baseline;gap:10px;padding:9px 12px 7px;
+    background:rgba(141,187,238,.10);border-bottom:1px solid var(--card-border);cursor:grab;
+  }
+  .card header .no{font:600 10px var(--mono);color:var(--gold);letter-spacing:.1em}
+  .card header h3{font:800 21px/1 var(--disp);letter-spacing:.07em;text-transform:uppercase;color:#e8f4ff;flex:1}
+  .card header .cnt{font:400 9px var(--mono);color:var(--ink-faint);letter-spacing:.08em}
+  .card .desc{padding:7px 12px 6px;font:italic 400 10.5px/1.45 var(--mono);color:var(--ink-dim);border-bottom:1px dashed rgba(141,187,238,.18)}
+  .card ul{list-style:none;padding:5px 0}
+  .card li{
+    display:grid;grid-template-columns:46px 1fr auto;align-items:center;gap:6px;
+    padding:4px 12px;font-size:11.5px;line-height:1.3;
+  }
+  .card li:hover{background:rgba(142,203,255,.08)}
+  .card li.fk{cursor:pointer}
+  .card li.fk:hover .n{text-decoration:underline dotted rgba(103,232,201,.8);text-underline-offset:3px}
+  .card li .b{display:flex;gap:3px}
+  .badge{font:600 8px/1 var(--mono);letter-spacing:.06em;padding:3px 4px;border-radius:2px;border:1px solid}
+  .badge.pk{color:var(--gold);border-color:rgba(245,197,66,.7);background:rgba(245,197,66,.1)}
+  .badge.fk{color:var(--mint);border-color:rgba(103,232,201,.65);background:rgba(103,232,201,.08)}
+  .badge.uq{color:var(--blue);border-color:rgba(142,203,255,.55);background:transparent}
+  .card li .n{color:var(--ink);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .card li .n i{font-style:normal;color:var(--gold);margin-left:2px}
+  .card li .t{color:var(--ink-faint);font-size:10px;white-space:nowrap}
+  .card .foot{
+    padding:6px 12px 8px;border-top:1px dashed rgba(141,187,238,.18);
+    font:400 9px/1.5 var(--mono);color:var(--ink-faint);letter-spacing:.03em;
+  }
+
+  /* ---------- annotations ---------- */
+  .anno{
+    position:absolute;max-width:230px;pointer-events:none;
+    font:400 14.5px/1.35 var(--hand-f);color:var(--hand);opacity:.92;
+    text-shadow:0 2px 6px rgba(3,10,22,.8);
+  }
+  .anno.warn{color:#ffd9a8}
+  .anno b{color:#e8f4ff;font-weight:400}
+
+  /* ---------- sidebar ---------- */
+  #sidebar{
+    position:fixed;top:0;left:0;bottom:0;width:252px;z-index:20;
+    background:rgba(7,21,42,.94);backdrop-filter:blur(8px);
+    border-right:1px solid rgba(141,187,238,.3);
+    display:flex;flex-direction:column;overflow-y:auto;
+    transition:transform .3s cubic-bezier(.22,1,.36,1);
+  }
+  body.sb-hidden #sidebar{transform:translateX(-100%)}
+  #sidebar .brand{padding:20px 18px 14px;border-bottom:1px solid rgba(141,187,238,.25)}
+  #sidebar .brand h1{font:800 38px/0.9 var(--disp);letter-spacing:.04em;color:#eaf5ff}
+  #sidebar .brand h1 span{color:var(--gold)}
+  #sidebar .brand p{font:400 9px var(--mono);color:var(--ink-dim);letter-spacing:.22em;margin-top:6px}
+  #sidebar .stats{display:flex;gap:0;border-bottom:1px solid rgba(141,187,238,.25)}
+  #sidebar .stats div{flex:1;padding:10px 6px;text-align:center;border-right:1px solid rgba(141,187,238,.15)}
+  #sidebar .stats div:last-child{border-right:0}
+  #sidebar .stats b{display:block;font:700 20px var(--disp);color:var(--blue)}
+  #sidebar .stats span{font:400 8px var(--mono);color:var(--ink-faint);letter-spacing:.12em}
+  #sidebar .grp{padding:12px 18px 4px;font:400 9px var(--mono);color:var(--ink-faint);letter-spacing:.2em}
+  #sidebar .tbl{
+    display:flex;align-items:center;gap:8px;width:100%;text-align:left;
+    padding:6px 18px;background:none;border:0;cursor:pointer;
+    font:500 12px var(--mono);color:var(--ink);
+  }
+  #sidebar .tbl:hover{background:rgba(142,203,255,.1)}
+  #sidebar .tbl .dot{width:6px;height:6px;border:1px solid var(--blue);transform:rotate(45deg);flex-shrink:0}
+  #sidebar .tbl small{margin-left:auto;color:var(--ink-faint);font-size:9px}
+  #sidebar .legend{margin-top:auto;padding:14px 18px 18px;border-top:1px solid rgba(141,187,238,.25)}
+  #sidebar .legend h4{font:400 9px var(--mono);color:var(--ink-faint);letter-spacing:.2em;margin-bottom:9px}
+  #sidebar .legend .li{display:flex;align-items:center;gap:9px;font:400 10px var(--mono);color:var(--ink-dim);margin-bottom:6px}
+  #sidebar .legend svg{flex-shrink:0}
+
+  #sbToggle{
+    position:fixed;top:14px;left:266px;z-index:21;width:30px;height:30px;
+    background:rgba(7,21,42,.9);border:1px solid rgba(141,187,238,.4);border-radius:3px;
+    color:var(--blue);font:600 13px var(--mono);cursor:pointer;
+    transition:left .3s cubic-bezier(.22,1,.36,1);
+  }
+  body.sb-hidden #sbToggle{left:14px}
+  #sbToggle:hover{background:rgba(142,203,255,.15)}
+
+  /* ---------- controls ---------- */
+  #controls{
+    position:fixed;top:14px;right:14px;z-index:20;display:flex;gap:6px;align-items:center;
+    background:rgba(7,21,42,.9);border:1px solid rgba(141,187,238,.4);border-radius:3px;padding:4px;
+  }
+  #controls button{
+    min-width:30px;height:26px;padding:0 9px;background:none;border:0;border-radius:2px;
+    color:var(--blue);font:500 11px var(--mono);cursor:pointer;letter-spacing:.05em;
+  }
+  #controls button:hover{background:rgba(142,203,255,.14)}
+  #controls .pct{font:500 10px var(--mono);color:var(--ink-dim);min-width:42px;text-align:center}
+  #controls .sep{width:1px;height:16px;background:rgba(141,187,238,.3)}
+
+  /* ---------- title block ---------- */
+  #titleblock{
+    position:fixed;right:14px;bottom:14px;z-index:20;width:300px;
+    background:rgba(7,20,40,.92);backdrop-filter:blur(6px);
+    border:1.5px solid rgba(141,187,238,.55);
+    font-family:var(--mono);pointer-events:none;
+  }
+  #titleblock .r{display:flex;border-bottom:1px solid rgba(141,187,238,.35)}
+  #titleblock .r:last-child{border-bottom:0}
+  #titleblock .c{flex:1;padding:6px 10px 7px;border-right:1px solid rgba(141,187,238,.35)}
+  #titleblock .c:last-child{border-right:0}
+  #titleblock label{display:block;font-size:7.5px;letter-spacing:.18em;color:var(--ink-faint);margin-bottom:2px}
+  #titleblock .v{font:700 13px var(--disp);letter-spacing:.06em;color:#e8f4ff;text-transform:uppercase}
+  #titleblock .v.big{font-size:17px}
+  #titleblock .v.gold{color:var(--gold)}
+
+  /* ---------- drawer ---------- */
+  #drawer{
+    position:fixed;top:0;right:0;bottom:0;width:410px;z-index:30;
+    background:rgba(8,22,44,.97);backdrop-filter:blur(10px);
+    border-left:1px solid rgba(141,187,238,.45);
+    transform:translateX(105%);transition:transform .35s cubic-bezier(.22,1,.36,1);
+    overflow-y:auto;padding:22px 22px 40px;
+  }
+  #drawer.open{transform:none}
+  #drawer .close{
+    position:absolute;top:14px;right:14px;width:28px;height:28px;background:none;
+    border:1px solid rgba(141,187,238,.4);border-radius:3px;color:var(--blue);
+    font:400 13px var(--mono);cursor:pointer;
+  }
+  #drawer .close:hover{background:rgba(142,203,255,.14)}
+  #drawer .grpchip{font:400 8.5px var(--mono);letter-spacing:.2em;color:var(--gold)}
+  #drawer h2{font:800 34px/1 var(--disp);letter-spacing:.05em;text-transform:uppercase;color:#eaf5ff;margin:4px 0 12px}
+  #drawer .note{font:400 11.5px/1.65 var(--mono);color:var(--ink-dim);margin-bottom:18px;border-left:2px solid rgba(245,197,66,.5);padding-left:11px}
+  #drawer h5{font:400 9px var(--mono);letter-spacing:.22em;color:var(--ink-faint);margin:18px 0 8px}
+  #drawer table{width:100%;border-collapse:collapse;font-size:10.5px}
+  #drawer th{text-align:left;font-weight:400;font-size:8.5px;letter-spacing:.1em;color:var(--ink-faint);padding:4px 6px;border-bottom:1px solid rgba(141,187,238,.3)}
+  #drawer td{padding:5px 6px;border-bottom:1px solid rgba(141,187,238,.12);vertical-align:top}
+  #drawer td.cn{color:var(--ink);font-weight:500;white-space:nowrap}
+  #drawer td.ct{color:var(--ink-dim);white-space:nowrap}
+  #drawer td.cc{color:var(--ink-faint);font-size:9.5px;line-height:1.5}
+  #drawer td.cc em{font-style:normal;color:var(--mint)}
+  #drawer td.cc strong{font-weight:600;color:var(--gold)}
+  #drawer .keys{font:400 10px/1.7 var(--mono);color:var(--ink-dim)}
+  #drawer .refbtn{
+    display:inline-block;margin:0 6px 6px 0;padding:4px 9px;background:rgba(103,232,201,.07);
+    border:1px solid rgba(103,232,201,.4);border-radius:2px;color:var(--mint);
+    font:500 10px var(--mono);cursor:pointer;
+  }
+  #drawer .refbtn:hover{background:rgba(103,232,201,.18)}
+  #drawer .refbtn.in{border-color:rgba(142,203,255,.4);color:var(--blue);background:rgba(142,203,255,.06)}
+  #drawer .refbtn.in:hover{background:rgba(142,203,255,.15)}
+  #drawer pre{
+    background:#061226;border:1px solid rgba(141,187,238,.3);border-radius:3px;
+    padding:13px;font:400 10px/1.6 var(--mono);color:#a8c8ec;overflow-x:auto;white-space:pre;
+  }
+
+  /* ---------- hint toast ---------- */
+  #hint{
+    position:fixed;bottom:22px;left:50%;transform:translateX(-50%);z-index:25;
+    background:rgba(7,21,42,.92);border:1px solid rgba(141,187,238,.45);border-radius:3px;
+    padding:9px 16px;font:400 10.5px var(--mono);color:var(--ink-dim);letter-spacing:.04em;
+    animation:hintfade .6s 7s forwards;pointer-events:none;white-space:nowrap;
+  }
+  #hint b{color:var(--blue);font-weight:500}
+  @keyframes hintfade{to{opacity:0;visibility:hidden}}
+
+  @media (max-width:900px){#titleblock{display:none}#sidebar{width:218px}}
+</style>
+</head>
+<body>
+
+<div id="viewport">
+  <div id="world">
+    <svg id="edges" width="1600" height="900" xmlns="http://www.w3.org/2000/svg"></svg>
+    <!-- cards + annotations injected by JS -->
+  </div>
+</div>
+
+<aside id="sidebar">
+  <div class="brand">
+    <h1>PROJECT<span>.</span></h1>
+    <p>SUBTITLE &nbsp;/&nbsp; DB SCHEMA</p>
+  </div>
+  <div class="stats">
+    <div><b>3</b><span>TABLES</span></div>
+    <div><b>3</b><span>FOREIGN KEYS</span></div>
+    <div><b>1</b><span>ENUMS</span></div>
+  </div>
+  <nav id="tblList"></nav>
+  <div class="legend">
+    <h4>LEGEND</h4>
+    <div class="li"><span class="badge pk">PK</span> primary key</div>
+    <div class="li"><span class="badge fk">FK</span> foreign key &nbsp;·&nbsp; <span style="color:var(--gold)">*</span>&nbsp;not null</div>
+    <div class="li"><span class="badge uq">UQ</span> unique</div>
+    <div class="li">
+      <svg width="46" height="12" viewBox="0 0 46 12"><path d="M10 6 L0 1 M10 6 L0 6 M10 6 L0 11 M10 6 L38 6 M38 1 L38 11 M38 6 L46 6" stroke="#7eb4eb" stroke-width="1.3" fill="none"/></svg>
+      many&nbsp;→&nbsp;one
+    </div>
+  </div>
+</aside>
+<button id="sbToggle" title="toggle sidebar">≡</button>
+
+<div id="controls">
+  <button id="zOut" title="zoom out">−</button>
+  <span class="pct" id="zPct">100%</span>
+  <button id="zIn" title="zoom in">+</button>
+  <span class="sep"></span>
+  <button id="zFit" title="fit diagram (F)">FIT</button>
+  <span class="sep"></span>
+  <button id="zReset" title="reset card layout">↺ LAYOUT</button>
+</div>
+
+<div id="titleblock">
+  <div class="r">
+    <div class="c" style="flex:1.6"><label>PROJECT</label><div class="v big">PROJECT</div></div>
+    <div class="c"><label>SHEET</label><div class="v">01 / 01</div></div>
+  </div>
+  <div class="r">
+    <div class="c" style="flex:1.6"><label>DRAWING</label><div class="v">DB SCHEMA · ENTITY RELATIONS</div></div>
+    <div class="c"><label>SCALE</label><div class="v gold" id="tbScale">1 : 1.00</div></div>
+  </div>
+  <div class="r">
+    <div class="c"><label>DATE</label><div class="v">YYYY-MM-DD</div></div>
+    <div class="c"><label>REV</label><div class="v">V1</div></div>
+    <div class="c"><label>ENGINE</label><div class="v">MYSQL</div></div>
+  </div>
+</div>
+
+<div id="drawer">
+  <button class="close" id="drClose">✕</button>
+  <div id="drBody"></div>
+</div>
+
+<div id="hint"><b>scroll</b> pan &nbsp;·&nbsp; <b>pinch / ctrl+scroll</b> zoom &nbsp;·&nbsp; <b>drag</b> tables &nbsp;·&nbsp; <b>click</b> a table for DDL</div>
+
+<script>
+
+/* =========================================================
+   SCHEMA DATA — replace everything in this section with the
+   real schema, derived from the project's DDL/migrations.
+   (Sample: 3 tables showing every column flag.)
+   ========================================================= */
+const TABLES = [
+{
+  id:'users', no:'01', group:'core', x:120, y:120,
+  desc:'account record · one line of plain truth',
+  note:'The drawer note: 2\u20135 sentences of real semantics \u2014 where rows come from, invariants, gotchas. Written for the engineer who opens this table at 2am.',
+  cols:[
+    {n:'id',t:'CHAR(36)',pk:1},
+    {n:'email',t:'VARCHAR(255)',uq:1,nn:1},
+    {n:'name',t:'VARCHAR(255)',nn:1},
+    {n:'created_at',t:'TIMESTAMP',d:'CURRENT_TIMESTAMP'},
+  ],
+  ddl:`users (
+  id CHAR(36) PRIMARY KEY,
+  email VARCHAR(255) UNIQUE NOT NULL,
+  name VARCHAR(255) NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);`
+},
+{
+  id:'teams', no:'02', group:'core', x:640, y:120,
+  desc:'a team, owned by a user',
+  note:'owner_id shows a plain FK. AUTO_INCREMENT int PK shows the ai flag.',
+  cols:[
+    {n:'id',t:'INT',pk:1,ai:1},
+    {n:'name',t:'VARCHAR(100)',uq:1,nn:1},
+    {n:'owner_id',t:'CHAR(36)',nn:1,fk:'users.id'},
+  ],
+  ddl:`teams (
+  id INT PRIMARY KEY AUTO_INCREMENT,
+  name VARCHAR(100) UNIQUE NOT NULL,
+  owner_id CHAR(36) NOT NULL,
+  FOREIGN KEY (owner_id) REFERENCES users(id)
+);`
+},
+{
+  id:'memberships', no:'03', group:'access', x:640, y:480,
+  desc:'user \u2194 team join table',
+  foot:'PK (team_id, user_id)',
+  note:'Composite-PK join table. role shows an ENUM with default; joined_at shows ON UPDATE (od flag).',
+  cols:[
+    {n:'team_id',t:'INT',pk:1,fk:'teams.id'},
+    {n:'user_id',t:'CHAR(36)',pk:1,fk:'users.id'},
+    {n:'role',t:"ENUM('member','admin')",nn:1,d:"'member'"},
+    {n:'joined_at',t:'TIMESTAMP',d:'CURRENT_TIMESTAMP',od:1},
+  ],
+  ddl:`memberships (
+  team_id INT NOT NULL,
+  user_id CHAR(36) NOT NULL,
+  role ENUM('member','admin') NOT NULL DEFAULT 'member',
+  joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (team_id, user_id),
+  FOREIGN KEY (team_id) REFERENCES teams(id),
+  FOREIGN KEY (user_id) REFERENCES users(id)
+);`
+},
+];
+
+const GROUPS = {core:'CORE', access:'ACCESS'};
+
+const ANNOS = [
+  {x:140, y:56, w:240, html:'hand-written margin notes \u2014 point them at the <b>sharp edges</b> of the schema (invariants, footguns, owner short-circuits)'},
+];
+
+/* derive edges from fk columns */
+const EDGES = [];
+TABLES.forEach(t => t.cols.forEach(c => {
+  if (c.fk) {
+    const [tt, tc] = c.fk.split('.');
+    EDGES.push({id:`edge-${t.id}-${c.n}`, from:t.id, col:c.n, to:tt, toCol:tc, soft:false});
+  } else if (c.soft) {
+    EDGES.push({id:`edge-${t.id}-${c.n}`, from:t.id, col:c.n, to:c.soft, toCol:'name', soft:true});
+  }
+}));
+
+/* =========================================================
+   RENDER
+   ========================================================= */
+const world = document.getElementById('world');
+const viewport = document.getElementById('viewport');
+const svg = document.getElementById('edges');
+const byId = Object.fromEntries(TABLES.map(t => [t.id, t]));
+
+const LKEY = 'project-schema-layout-v1';
+try {
+  const saved = JSON.parse(localStorage.getItem(LKEY) || 'null');
+  if (saved) TABLES.forEach(t => { if (saved[t.id]) { t.x = saved[t.id].x; t.y = saved[t.id].y; } });
+} catch (e) {}
+
+function colRow(t, c) {
+  const badges = [];
+  if (c.pk) badges.push('<span class="badge pk">PK</span>');
+  if (c.fk || c.soft) badges.push('<span class="badge fk">FK</span>');
+  if (c.uq) badges.push('<span class="badge uq">UQ</span>');
+  const star = (c.nn && !c.pk) ? '<i>*</i>' : '';
+  const edge = (c.fk || c.soft) ? ` class="fk" data-edge="edge-${t.id}-${c.n}" title="→ ${c.fk || c.soft + '.name (soft)'}"` : '';
+  const typeTitle = [c.t, c.d ? 'DEFAULT ' + c.d : '', c.od ? 'ON UPDATE CURRENT_TIMESTAMP' : '', c.ai ? 'AUTO_INCREMENT' : '', c.nul ? 'NULL' : ''].filter(Boolean).join(' · ');
+  const shortType = c.t.length > 22 ? 'ENUM(…)' : c.t;
+  return `<li${edge}><span class="b">${badges.join('')}</span><span class="n">${c.n}${star}</span><span class="t" title="${typeTitle}">${shortType}</span></li>`;
+}
+
+TABLES.forEach((t, i) => {
+  const el = document.createElement('div');
+  el.className = 'card';
+  el.id = 'card-' + t.id;
+  el.style.left = t.x + 'px';
+  el.style.top = t.y + 'px';
+  el.style.animationDelay = (i * 55) + 'ms';
+  el.innerHTML = `
+    <header><span class="no">${t.no}</span><h3>${t.id}</h3><span class="cnt">${t.cols.length} COLS</span></header>
+    <div class="desc">${t.desc}</div>
+    <ul>${t.cols.map(c => colRow(t, c)).join('')}</ul>
+    ${t.foot ? `<div class="foot">${t.foot}</div>` : ''}`;
+  world.appendChild(el);
+  t.el = el;
+});
+
+ANNOS.forEach(a => {
+  const el = document.createElement('div');
+  el.className = 'anno' + (a.cls ? ' ' + a.cls : '');
+  el.style.left = a.x + 'px';
+  el.style.top = a.y + 'px';
+  el.style.maxWidth = a.w + 'px';
+  el.style.transform = 'rotate(-1.6deg)';
+  el.innerHTML = a.html;
+  world.appendChild(el);
+});
+
+/* =========================================================
+   EDGE GEOMETRY
+   ========================================================= */
+function geom() {
+  const g = {};
+  TABLES.forEach(t => {
+    const rows = {};
+    t.el.querySelectorAll('li').forEach((li, idx) => {
+      rows[t.cols[idx].n] = t.y + li.offsetTop + li.offsetHeight / 2;
+    });
+    g[t.id] = {x:t.x, y:t.y, w:t.el.offsetWidth, h:t.el.offsetHeight, rows};
+  });
+  return g;
+}
+
+function layoutEdges() {
+  const G = geom();
+  const GAP = 40, MGAP = 21;
+  const plans = EDGES.map(e => {
+    const s = G[e.from], d = G[e.to];
+    let s1, s2, x1, x2;
+    if (d.x - (s.x + s.w) >= GAP)      { s1 = 'r'; s2 = 'l'; x1 = s.x + s.w; x2 = d.x; }
+    else if (s.x - (d.x + d.w) >= GAP) { s1 = 'l'; s2 = 'r'; x1 = s.x;       x2 = d.x + d.w; }
+    else                               { s1 = 'l'; s2 = 'l'; x1 = s.x;       x2 = d.x; }
+    const y1 = s.rows[e.col];
+    const want = Math.max(d.y + 30, Math.min(d.y + d.h - 16, y1));
+    return {e, s1, s2, x1, x2, y1, want, d};
+  });
+  // spread arrival points per (target, side)
+  const groups = {};
+  plans.forEach(p => { (groups[p.e.to + '|' + p.s2] ||= []).push(p); });
+  Object.values(groups).forEach(arr => {
+    arr.sort((a, b) => a.want - b.want);
+    const lo = arr[0].d.y + 30, hi = arr[0].d.y + arr[0].d.h - 16;
+    const ys = arr.map(p => Math.max(lo, Math.min(hi, p.want)));
+    for (let i = 1; i < ys.length; i++) ys[i] = Math.max(ys[i], ys[i-1] + MGAP);
+    const over = ys[ys.length-1] - hi;
+    if (over > 0) for (let i = 0; i < ys.length; i++) ys[i] = Math.max(lo + i * MGAP, ys[i] - over);
+    arr.forEach((p, i) => p.y2 = ys[i]);
+  });
+
+  svg.innerHTML = plans.map(p => {
+    const {e, s1, s2, x1, x2, y1, y2} = p;
+    const o1 = s1 === 'r' ? 11 : -11;           // crow's-foot stand-off at FK end
+    const sx = x1 + o1;
+    let c1x, c2x;
+    if (s1 === s2) {                            // same-side C-curve
+      const D = Math.max(95, Math.min(210, Math.abs(y2 - y1) * 0.35));
+      c1x = sx + (s1 === 'l' ? -D : D);
+      c2x = x2 + (s2 === 'l' ? -D : D);
+    } else {
+      const D = Math.max(60, Math.min(220, Math.abs(x2 - sx) * 0.5));
+      c1x = sx + (s1 === 'r' ? D : -D);
+      c2x = x2 + (s2 === 'r' ? D : -D);
+    }
+    let dStr = `M ${sx} ${y1} C ${c1x} ${y1}, ${c2x} ${y2}, ${x2} ${y2}`;
+    if (!e.soft) {
+      dStr += ` M ${sx} ${y1} L ${x1} ${y1-6} M ${sx} ${y1} L ${x1} ${y1} M ${sx} ${y1} L ${x1} ${y1+6}`; // crow's foot (N)
+      const tx = x2 + (s2 === 'l' ? -8 : 8);
+      dStr += ` M ${tx} ${y2-5} L ${tx} ${y2+5}`;                                                          // one-tick (1)
+    }
+    return `<path id="${e.id}" class="edge${e.soft ? ' soft' : ''}" data-from="${e.from}" data-to="${e.to}" d="${dStr}"/>`;
+  }).join('');
+}
+
+/* =========================================================
+   PAN / ZOOM
+   ========================================================= */
+let tx = 0, ty = 0, sc = 1;
+function apply() {
+  world.style.transform = `translate(${tx}px,${ty}px) scale(${sc})`;
+  document.getElementById('zPct').textContent = Math.round(sc * 100) + '%';
+  document.getElementById('tbScale').textContent = '1 : ' + (1 / sc).toFixed(2);
+}
+function zoomAt(mx, my, f) {
+  const ns = Math.max(0.25, Math.min(2.2, sc * f));
+  tx = mx - (mx - tx) * (ns / sc);
+  ty = my - (my - ty) * (ns / sc);
+  sc = ns; apply();
+}
+function fit() {
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  TABLES.forEach(t => {
+    x0 = Math.min(x0, t.x); y0 = Math.min(y0, t.y);
+    x1 = Math.max(x1, t.x + t.el.offsetWidth); y1 = Math.max(y1, t.y + t.el.offsetHeight);
+  });
+  x0 -= 60; y0 -= 110; x1 += 60; y1 += 60;
+  const sbw = document.body.classList.contains('sb-hidden') ? 0 : 252;
+  const aw = window.innerWidth - sbw - 70, ah = window.innerHeight - 70;
+  sc = Math.max(0.25, Math.min(aw / (x1 - x0), ah / (y1 - y0), 1.15));
+  tx = sbw + 35 + (aw - (x1 - x0) * sc) / 2 - x0 * sc;
+  ty = 35 + (ah - (y1 - y0) * sc) / 2 - y0 * sc;
+  apply();
+}
+
+viewport.addEventListener('wheel', e => {
+  e.preventDefault();
+  if (e.ctrlKey || e.metaKey) zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.01));
+  else { tx -= e.deltaX; ty -= e.deltaY; apply(); }
+}, {passive:false});
+
+viewport.addEventListener('dblclick', e => {
+  if (!e.target.closest('.card')) zoomAt(e.clientX, e.clientY, 1.5);
+});
+
+/* pan + card drag via pointer events */
+let drag = null;
+viewport.addEventListener('pointerdown', e => {
+  if (e.button !== 0) return;
+  const cardEl = e.target.closest('.card');
+  if (cardEl) {
+    const t = byId[cardEl.id.slice(5)];
+    drag = {mode:'card', t, sx:e.clientX, sy:e.clientY, ox:t.x, oy:t.y, moved:false, target:e.target};
+    cardEl.setPointerCapture(e.pointerId);
+  } else {
+    drag = {mode:'pan', sx:e.clientX, sy:e.clientY, ox:tx, oy:ty};
+    viewport.classList.add('panning');
+  }
+});
+viewport.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+  if (drag.mode === 'pan') { tx = drag.ox + dx; ty = drag.oy + dy; apply(); }
+  else {
+    if (Math.abs(dx) + Math.abs(dy) > 4) { drag.moved = true; drag.t.el.classList.add('dragging'); }
+    if (drag.moved) {
+      drag.t.x = drag.ox + dx / sc; drag.t.y = drag.oy + dy / sc;
+      drag.t.el.style.left = drag.t.x + 'px'; drag.t.el.style.top = drag.t.y + 'px';
+      layoutEdges();
+      reapplyFocus();
+    }
+  }
+});
+viewport.addEventListener('pointerup', e => {
+  if (!drag) return;
+  if (drag.mode === 'card') {
+    drag.t.el.classList.remove('dragging');
+    if (drag.moved) {
+      const pos = {}; TABLES.forEach(t => pos[t.id] = {x:Math.round(t.x), y:Math.round(t.y)});
+      try { localStorage.setItem(LKEY, JSON.stringify(pos)); } catch (err) {}
+    } else {
+      const li = drag.target.closest('li.fk');
+      if (li) {
+        const edge = EDGES.find(x => x.id === li.dataset.edge);
+        openDrawer(edge.to); panTo(edge.to);
+      } else openDrawer(drag.t.id);
+    }
+  }
+  viewport.classList.remove('panning');
+  drag = null;
+});
+
+/* =========================================================
+   HOVER HIGHLIGHT
+   ========================================================= */
+let focusState = null;
+function setFocus(edgeIds, cardIds) {
+  focusState = {edgeIds, cardIds};
+  world.classList.add('focus');
+  edgeIds.forEach(id => document.getElementById(id)?.classList.add('lit'));
+  cardIds.forEach(id => document.getElementById('card-' + id)?.classList.add('lit'));
+}
+function clearFocus() {
+  focusState = null;
+  world.classList.remove('focus');
+  world.querySelectorAll('.lit').forEach(el => el.classList.remove('lit'));
+}
+function reapplyFocus() {
+  if (!focusState) return;
+  const f = focusState; world.querySelectorAll('.edge.lit').forEach(el => el.classList.remove('lit'));
+  f.edgeIds.forEach(id => document.getElementById(id)?.classList.add('lit'));
+}
+TABLES.forEach(t => {
+  t.el.addEventListener('mouseenter', () => {
+    const es = EDGES.filter(e => e.from === t.id || e.to === t.id);
+    setFocus(es.map(e => e.id), [...new Set(es.flatMap(e => [e.from, e.to]).concat(t.id))]);
+  });
+  t.el.addEventListener('mouseleave', clearFocus);
+  t.el.querySelectorAll('li.fk').forEach(li => {
+    li.addEventListener('mouseenter', ev => {
+      ev.stopPropagation(); clearFocus();
+      const e = EDGES.find(x => x.id === li.dataset.edge);
+      setFocus([e.id], [e.from, e.to]);
+    });
+    li.addEventListener('mouseleave', () => clearFocus());
+  });
+});
+
+/* =========================================================
+   DRAWER
+   ========================================================= */
+const drawer = document.getElementById('drawer');
+const drBody = document.getElementById('drBody');
+
+function constraintCell(c) {
+  const parts = [];
+  if (c.pk) parts.push('<strong>PK</strong>');
+  if (c.ai) parts.push('AUTO_INC');
+  if (c.fk) parts.push(`<em>FK → ${c.fk}</em>`);
+  if (c.soft) parts.push(`<em>soft → ${c.soft}.name</em>`);
+  if (c.uq) parts.push('UNIQUE');
+  if (c.nn && !c.pk) parts.push('NOT NULL');
+  if (c.nul) parts.push('NULL');
+  if (c.d) parts.push('DEFAULT ' + c.d);
+  if (c.od) parts.push('ON UPDATE now()');
+  return parts.join(' · ') || '—';
+}
+
+function openDrawer(id) {
+  const t = byId[id];
+  const out = EDGES.filter(e => e.from === id);
+  const inn = EDGES.filter(e => e.to === id);
+  drBody.innerHTML = `
+    <div class="grpchip">${GROUPS[t.group]} · TABLE ${t.no}</div>
+    <h2>${t.id}</h2>
+    <div class="note">${t.note}</div>
+    <h5>COLUMNS — ${t.cols.length}</h5>
+    <table><tr><th>NAME</th><th>TYPE</th><th>CONSTRAINTS</th></tr>
+      ${t.cols.map(c => `<tr><td class="cn">${c.n}</td><td class="ct">${c.t}</td><td class="cc">${constraintCell(c)}</td></tr>`).join('')}
+    </table>
+    ${t.foot ? `<h5>KEYS &amp; INDEXES</h5><div class="keys">${t.foot}</div>` : ''}
+    ${out.length ? `<h5>REFERENCES →</h5>${out.map(e => `<button class="refbtn" data-t="${e.to}">${e.col} → ${e.to}${e.soft ? ' (soft)' : ''}</button>`).join('')}` : ''}
+    ${inn.length ? `<h5>← REFERENCED BY</h5>${inn.map(e => `<button class="refbtn in" data-t="${e.from}">${e.from}.${e.col}${e.soft ? ' (soft)' : ''}</button>`).join('')}` : ''}
+    <h5>DDL</h5>
+    <pre>${t.ddl}</pre>`;
+  drBody.querySelectorAll('.refbtn').forEach(b =>
+    b.addEventListener('click', () => { openDrawer(b.dataset.t); panTo(b.dataset.t); }));
+  drawer.classList.add('open');
+}
+document.getElementById('drClose').addEventListener('click', () => drawer.classList.remove('open'));
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') drawer.classList.remove('open');
+  if (e.key === 'f' && !e.metaKey && !e.ctrlKey) fit();
+});
+
+function panTo(id) {
+  const t = byId[id];
+  const sbw = document.body.classList.contains('sb-hidden') ? 0 : 252;
+  const cx = sbw + (window.innerWidth - sbw - (drawer.classList.contains('open') ? 410 : 0)) / 2;
+  const cy = window.innerHeight / 2;
+  tx = cx - (t.x + t.el.offsetWidth / 2) * sc;
+  ty = cy - (t.y + t.el.offsetHeight / 2) * sc;
+  world.classList.add('anim'); apply();
+  setTimeout(() => world.classList.remove('anim'), 480);
+}
+
+/* =========================================================
+   SIDEBAR + CONTROLS
+   ========================================================= */
+const list = document.getElementById('tblList');
+Object.entries(GROUPS).forEach(([g, label]) => {
+  list.insertAdjacentHTML('beforeend', `<div class="grp">${label}</div>`);
+  TABLES.filter(t => t.group === g).forEach(t => {
+    list.insertAdjacentHTML('beforeend',
+      `<button class="tbl" data-t="${t.id}"><span class="dot"></span>${t.id}<small>${t.cols.length}</small></button>`);
+  });
+});
+list.querySelectorAll('.tbl').forEach(b =>
+  b.addEventListener('click', () => { openDrawer(b.dataset.t); panTo(b.dataset.t); }));
+
+document.getElementById('zIn').addEventListener('click', () => zoomAt(window.innerWidth/2, window.innerHeight/2, 1.25));
+document.getElementById('zOut').addEventListener('click', () => zoomAt(window.innerWidth/2, window.innerHeight/2, 0.8));
+document.getElementById('zFit').addEventListener('click', fit);
+document.getElementById('zReset').addEventListener('click', () => {
+  try { localStorage.removeItem(LKEY); } catch (e) {}
+  location.reload();
+});
+document.getElementById('sbToggle').addEventListener('click', () => document.body.classList.toggle('sb-hidden'));
+window.addEventListener('resize', fit);
+
+/* boot — wait for fonts so row measurements are right */
+function boot() { layoutEdges(); fit(); }
+if (document.fonts && document.fonts.ready) {
+  document.fonts.ready.then(() => requestAnimationFrame(boot));
+  setTimeout(boot, 1200); // fallback if fonts hang
+} else boot();
+</script>
+</body>
+</html>

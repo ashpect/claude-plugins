@@ -1,0 +1,8 @@
+{
+  "name": "db-visualize",
+  "description": "Interactive single-file HTML database-schema blueprints: pan/zoom canvas, draggable table cards, auto-routed crow's-foot FK edges, per-table DDL drawer, hand-written margin annotations. Derives the schema from your real DDL/ORM models and keeps the visualizer in sync with code.",
+  "version": "1.0.0",
+  "author": { "name": "Ashish", "url": "https://github.com/ashpect" },
+  "license": "MIT",
+  "keywords": ["database", "schema", "er-diagram", "visualization", "postgres", "mysql"]
+}
